@@ -1,0 +1,6 @@
+{
+  "name": "CRM 300 ARGENTINA",
+  "description": "Gestión privada de marcas, franquicias e inversores de 300 ARGENTINA.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

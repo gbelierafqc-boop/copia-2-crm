@@ -1,0 +1,699 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 4.1: Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Startup connection check document
+    match /test/connection {
+      allow get: if isSignedIn();
+    }
+
+    // --- Global Helpers ---
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string
+        && request.auth.token.email.size() > 3
+        && request.auth.token.email.size() <= 200;
+    }
+
+    function userEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function emailKey() {
+      return userEmail().replace('[^a-z0-9]', '_');
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isBootstrapAdmin() {
+      return isVerifiedUser()
+        && userEmail() in ['gbeliera.fqc@gmail.com', 'cristian@300argentina.com'];
+    }
+
+    function authDocPath() {
+      return /databases/$(database)/documents/authorized_users/$(emailKey());
+    }
+
+    function isAuthorizedUserDoc() {
+      return isVerifiedUser()
+        && exists(authDocPath())
+        && get(authDocPath()).data.active == true
+        && get(authDocPath()).data.email == userEmail();
+    }
+
+    function isCrmMember() {
+      return isBootstrapAdmin() || isAuthorizedUserDoc();
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin()
+        || (isAuthorizedUserDoc() && get(authDocPath()).data.role == 'admin');
+    }
+
+    function isValidMemberEmails(listVal) {
+      return listVal is list
+        && listVal.size() >= 1
+        && listVal.size() <= 30
+        && listVal[0] is string
+        && listVal[0].size() <= 200
+        && (isBootstrapAdmin() || userEmail() in listVal);
+    }
+
+    function isValidOptionalId(val) {
+      return val == null || isValidId(val);
+    }
+
+    function isValidOptionalString(val, maxLen) {
+      return val == null || (val is string && val.size() <= maxLen);
+    }
+
+    function hasValidCreateTimestamps() {
+      return incoming().created_at == request.time
+        && incoming().updated_at == request.time
+        && incoming().created_by == request.auth.uid;
+    }
+
+    function hasValidUpdateTimestamps() {
+      return incoming().created_at == existing().created_at
+        && incoming().created_by == existing().created_by
+        && incoming().id == existing().id
+        && incoming().updated_at == request.time;
+    }
+
+    // --- Validation Helpers (Pillar 2: Anti-Update-Gap) ---
+    function isValidAuthorizedUser(data) {
+      return data.keys().hasAll(['email', 'display_name', 'role', 'active', 'added_by', 'visible_to', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['email', 'display_name', 'role', 'active', 'added_by', 'visible_to', 'created_at', 'updated_at'])
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 200
+        && data.display_name is string && data.display_name.size() >= 1 && data.display_name.size() <= 120
+        && data.role in ['admin', 'invitado']
+        && data.active is bool
+        && data.added_by is string && data.added_by.size() >= 1 && data.added_by.size() <= 128
+        && data.visible_to is list && data.visible_to.size() >= 1 && data.visible_to.size() <= 30
+        && data.visible_to[0] is string && data.visible_to[0].size() <= 200
+        && data.created_at is timestamp
+        && data.updated_at is timestamp;
+    }
+
+    function isValidProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'display_name', 'role', 'member_emails', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['uid', 'email', 'display_name', 'role', 'default_area', 'whatsapp_number', 'instagram_handle', 'member_emails', 'created_at', 'updated_at'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 200
+        && data.display_name is string && data.display_name.size() >= 1 && data.display_name.size() <= 120
+        && data.role in ['admin', 'invitado']
+        && (!('default_area' in data) || data.default_area in ['formato', 'ventas'])
+        && (!('whatsapp_number' in data) || (data.whatsapp_number is string && data.whatsapp_number.size() <= 40))
+        && (!('instagram_handle' in data) || (data.instagram_handle is string && data.instagram_handle.size() <= 100))
+        && isValidMemberEmails(data.member_emails)
+        && data.created_at is timestamp
+        && data.updated_at is timestamp;
+    }
+
+    function isValidStage(data) {
+      return data.keys().hasAll(['id', 'kind', 'name', 'position', 'member_emails', 'created_by', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['id', 'kind', 'name', 'position', 'member_emails', 'created_by', 'created_at', 'updated_at'])
+        && isValidId(data.id)
+        && data.kind in ['brand', 'investor']
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.position is number && data.position >= 0 && data.position <= 999
+        && isValidMemberEmails(data.member_emails)
+        && isValidId(data.created_by)
+        && data.created_at is timestamp
+        && data.updated_at is timestamp;
+    }
+
+    function isValidBrand(data) {
+      return data.keys().hasAll(['id', 'name', 'sector', 'province', 'status', 'own_branches', 'franchises', 'first_contact', 'in_sales', 'details', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['id', 'name', 'sector', 'province', 'status', 'own_branches', 'franchises', 'first_contact', 'in_sales', 'details', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 200
+        && data.sector is string && data.sector.size() <= 120
+        && data.province is string && data.province.size() <= 120
+        && data.status is string && data.status.size() >= 1 && data.status.size() <= 120
+        && data.own_branches is number && data.own_branches >= 0 && data.own_branches <= 100000
+        && data.franchises is number && data.franchises >= 0 && data.franchises <= 100000
+        && isValidOptionalString(data.first_contact, 32)
+        && data.in_sales is bool
+        && data.details is map && data.details.keys().size() <= 40
+        && isValidMemberEmails(data.member_emails)
+        && isValidId(data.created_by)
+        && isValidId(data.updated_by)
+        && data.created_at is timestamp
+        && data.updated_at is timestamp;
+    }
+
+    function isValidInvestor(data) {
+      return data.keys().hasAll(['id', 'name', 'city', 'province', 'status', 'capital', 'advisor_id', 'details', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['id', 'name', 'city', 'province', 'status', 'capital', 'advisor_id', 'details', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 200
+        && data.city is string && data.city.size() <= 120
+        && data.province is string && data.province.size() <= 120
+        && data.status is string && data.status.size() >= 1 && data.status.size() <= 120
+        && data.capital is number && data.capital >= 0
+        && isValidOptionalId(data.advisor_id)
+        && data.details is map && data.details.keys().size() <= 40
+        && isValidMemberEmails(data.member_emails)
+        && isValidId(data.created_by)
+        && isValidId(data.updated_by)
+        && data.created_at is timestamp
+        && data.updated_at is timestamp;
+    }
+
+    function isValidBrandInvestor(data) {
+      return data.keys().hasAll(['id', 'brand_id', 'investor_id', 'member_emails', 'created_by', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['id', 'brand_id', 'investor_id', 'member_emails', 'created_by', 'created_at', 'updated_at'])
+        && isValidId(data.id)
+        && isValidId(data.brand_id)
+        && isValidId(data.investor_id)
+        && isValidMemberEmails(data.member_emails)
+        && isValidId(data.created_by)
+        && data.created_at is timestamp
+        && data.updated_at is timestamp;
+    }
+
+    function isValidContact(data) {
+      return data.keys().hasAll(['id', 'brand_id', 'investor_id', 'name', 'position', 'email', 'phone', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['id', 'brand_id', 'investor_id', 'name', 'position', 'email', 'phone', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
+        && isValidId(data.id)
+        && isValidOptionalId(data.brand_id)
+        && isValidOptionalId(data.investor_id)
+        && ((data.brand_id != null && data.investor_id == null) || (data.brand_id == null && data.investor_id != null))
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && data.position is string && data.position.size() <= 120
+        && data.email is string && data.email.size() <= 200
+        && data.phone is string && data.phone.size() <= 80
+        && isValidMemberEmails(data.member_emails)
+        && isValidId(data.created_by)
+        && isValidId(data.updated_by)
+        && data.created_at is timestamp
+        && data.updated_at is timestamp;
+    }
+
+    function isValidConversation(data) {
+      return data.keys().hasAll(['id', 'brand_id', 'investor_id', 'channel', 'member_emails', 'created_by', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['id', 'brand_id', 'investor_id', 'channel', 'member_emails', 'created_by', 'created_at', 'updated_at'])
+        && isValidId(data.id)
+        && isValidOptionalId(data.brand_id)
+        && isValidOptionalId(data.investor_id)
+        && ((data.brand_id != null && data.investor_id == null) || (data.brand_id == null && data.investor_id != null))
+        && data.channel in ['email', 'instagram', 'whatsapp']
+        && isValidMemberEmails(data.member_emails)
+        && isValidId(data.created_by)
+        && data.created_at is timestamp
+        && data.updated_at is timestamp;
+    }
+
+    function isValidMessage(data) {
+      return data.keys().hasAll(['id', 'conversation_id', 'brand_id', 'investor_id', 'channel', 'contact_id', 'direction', 'subject', 'content', 'external_id', 'occurred_at', 'attachment_name', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['id', 'conversation_id', 'brand_id', 'investor_id', 'channel', 'contact_id', 'direction', 'subject', 'content', 'external_id', 'occurred_at', 'attachment_name', 'message_type', 'attachment_count', 'area', 'sender_account', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
+        && isValidId(data.id)
+        && isValidId(data.conversation_id)
+        && isValidOptionalId(data.brand_id)
+        && isValidOptionalId(data.investor_id)
+        && (data.brand_id != null || data.investor_id != null)
+        && data.channel in ['email', 'instagram', 'whatsapp']
+        && isValidOptionalId(data.contact_id)
+        && data.direction in ['sent', 'received']
+        && data.subject is string && data.subject.size() <= 300
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 10000
+        && isValidOptionalString(data.external_id, 200)
+        && data.occurred_at is string && data.occurred_at.size() >= 8 && data.occurred_at.size() <= 64
+        && isValidOptionalString(data.attachment_name, 255)
+        && (!('message_type' in data) || data.message_type in ['text', 'image', 'audio', 'video', 'file', 'mixed'])
+        && (!('attachment_count' in data) || (data.attachment_count is number && data.attachment_count >= 0 && data.attachment_count <= 20))
+        && (!('area' in data) || data.area in ['formato', 'ventas'])
+        && (!('sender_account' in data) || (data.sender_account is string && data.sender_account.size() <= 200))
+        && isValidMemberEmails(data.member_emails)
+        && isValidId(data.created_by)
+        && isValidId(data.updated_by)
+        && data.created_at is timestamp
+        && data.updated_at is timestamp;
+    }
+
+    function isValidMessageAttachment(data) {
+      return data.keys().hasAll(['id', 'message_id', 'channel', 'media_kind', 'file_name', 'mime_type', 'file_size', 'member_emails', 'created_by', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['id', 'message_id', 'brand_id', 'investor_id', 'channel', 'media_kind', 'file_name', 'mime_type', 'file_size', 'data_url', 'external_url', 'gmail_message_id', 'gmail_attachment_id', 'member_emails', 'created_by', 'created_at', 'updated_at'])
+        && isValidId(data.id)
+        && isValidId(data.message_id)
+        && (!('brand_id' in data) || isValidOptionalId(data.brand_id))
+        && (!('investor_id' in data) || isValidOptionalId(data.investor_id))
+        && data.channel in ['email', 'instagram', 'whatsapp']
+        && data.media_kind in ['image', 'audio', 'video', 'file']
+        && data.file_name is string && data.file_name.size() >= 1 && data.file_name.size() <= 255
+        && data.mime_type is string && data.mime_type.size() >= 1 && data.mime_type.size() <= 120
+        && data.file_size is number && data.file_size >= 0 && data.file_size <= 50000000
+        && (!('data_url' in data) || isValidOptionalString(data.data_url, 750000))
+        && (!('external_url' in data) || data.external_url == null || (data.external_url is string && data.external_url.size() <= 1000 && data.external_url.matches('^https?://.*')))
+        && (!('gmail_message_id' in data) || isValidOptionalString(data.gmail_message_id, 200))
+        && (!('gmail_attachment_id' in data) || isValidOptionalString(data.gmail_attachment_id, 400))
+        && isValidMemberEmails(data.member_emails)
+        && isValidId(data.created_by)
+        && data.created_at is timestamp
+        && data.updated_at is timestamp;
+    }
+
+    function isValidNote(data) {
+      return data.keys().hasAll(['id', 'brand_id', 'investor_id', 'parent_id', 'content', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['id', 'brand_id', 'investor_id', 'parent_id', 'content', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
+        && isValidId(data.id)
+        && isValidOptionalId(data.brand_id)
+        && isValidOptionalId(data.investor_id)
+        && ((data.brand_id != null && data.investor_id == null) || (data.brand_id == null && data.investor_id != null))
+        && isValidOptionalId(data.parent_id)
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 10000
+        && isValidMemberEmails(data.member_emails)
+        && isValidId(data.created_by)
+        && isValidId(data.updated_by)
+        && data.created_at is timestamp
+        && data.updated_at is timestamp;
+    }
+
+    function isValidTask(data) {
+      return data.keys().hasAll(['id', 'brand_id', 'investor_id', 'title', 'description', 'due_at', 'remind_at', 'priority', 'status', 'assignee_id', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['id', 'brand_id', 'investor_id', 'title', 'description', 'due_at', 'remind_at', 'priority', 'status', 'assignee_id', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
+        && isValidId(data.id)
+        && isValidOptionalId(data.brand_id)
+        && isValidOptionalId(data.investor_id)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.description is string && data.description.size() <= 4000
+        && data.due_at is string && data.due_at.size() >= 8 && data.due_at.size() <= 64
+        && isValidOptionalString(data.remind_at, 64)
+        && data.priority in ['Alta', 'Media', 'Baja']
+        && data.status in ['Pendiente', 'En curso', 'Completada']
+        && isValidOptionalId(data.assignee_id)
+        && isValidMemberEmails(data.member_emails)
+        && isValidId(data.created_by)
+        && isValidId(data.updated_by)
+        && data.created_at is timestamp
+        && data.updated_at is timestamp;
+    }
+
+    function isValidMeeting(data) {
+      return data.keys().hasAll(['id', 'brand_id', 'investor_id', 'title', 'description', 'starts_at', 'location', 'status', 'assignee_id', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['id', 'brand_id', 'investor_id', 'title', 'description', 'starts_at', 'ends_at', 'location', 'status', 'area', 'assignee_id', 'google_event_id', 'google_calendar_email', 'member_emails', 'created_by', 'updated_by', 'created_at', 'updated_at'])
+        && isValidId(data.id)
+        && isValidOptionalId(data.brand_id)
+        && isValidOptionalId(data.investor_id)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.description is string && data.description.size() <= 4000
+        && data.starts_at is string && data.starts_at.size() >= 8 && data.starts_at.size() <= 64
+        && (!('ends_at' in data) || isValidOptionalString(data.ends_at, 64))
+        && data.location is string && data.location.size() <= 240
+        && data.status in ['Pendiente', 'Realizada', 'Cancelada']
+        && (!('area' in data) || data.area in ['formato', 'ventas'])
+        && isValidOptionalId(data.assignee_id)
+        && (!('google_event_id' in data) || isValidOptionalString(data.google_event_id, 200))
+        && (!('google_calendar_email' in data) || isValidOptionalString(data.google_calendar_email, 200))
+        && isValidMemberEmails(data.member_emails)
+        && isValidId(data.created_by)
+        && isValidId(data.updated_by)
+        && data.created_at is timestamp
+        && data.updated_at is timestamp;
+    }
+
+    function isValidTeamCalendar(data) {
+      return data.keys().hasAll(['uid', 'email', 'display_name', 'busy_slots', 'window_start', 'window_end', 'synced_at', 'member_emails', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['uid', 'email', 'display_name', 'busy_slots', 'window_start', 'window_end', 'synced_at', 'member_emails', 'created_at', 'updated_at'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 200
+        && data.display_name is string && data.display_name.size() >= 1 && data.display_name.size() <= 120
+        && data.busy_slots is list
+        && data.busy_slots.size() <= 250
+        && (data.busy_slots.size() == 0 || (data.busy_slots[0] is string && data.busy_slots[0].size() <= 300))
+        && data.window_start is string && data.window_start.size() >= 8 && data.window_start.size() <= 64
+        && data.window_end is string && data.window_end.size() >= 8 && data.window_end.size() <= 64
+        && data.synced_at is string && data.synced_at.size() >= 8 && data.synced_at.size() <= 64
+        && isValidMemberEmails(data.member_emails)
+        && data.created_at is timestamp
+        && data.updated_at is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['id', 'table_name', 'record_id', 'action', 'actor_id', 'actor_email', 'actor_name', 'before_data', 'after_data', 'member_emails', 'occurred_at', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['id', 'table_name', 'record_id', 'action', 'actor_id', 'actor_email', 'actor_name', 'before_data', 'after_data', 'member_emails', 'occurred_at', 'created_at', 'updated_at'])
+        && isValidId(data.id)
+        && data.table_name is string && data.table_name.size() >= 1 && data.table_name.size() <= 64
+        && isValidId(data.record_id)
+        && data.action in ['INSERT', 'UPDATE', 'DELETE']
+        && isValidId(data.actor_id)
+        && data.actor_email is string && data.actor_email.size() <= 200
+        && data.actor_name is string && data.actor_name.size() <= 120
+        && (data.before_data == null || data.before_data is map)
+        && (data.after_data == null || data.after_data is map)
+        && isValidMemberEmails(data.member_emails)
+        && data.occurred_at is timestamp
+        && data.created_at is timestamp
+        && data.updated_at is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    match /authorized_users/{userKey} {
+      allow get: if isValidId(userKey)
+        && isVerifiedUser()
+        && (isBootstrapAdmin() || existing().email == userEmail() || isCrmMember());
+      allow list: if isVerifiedUser()
+        && (isBootstrapAdmin() || resource.data.email == userEmail() || userEmail() in resource.data.visible_to);
+      allow create: if isValidId(userKey)
+        && isAdmin()
+        && isValidAuthorizedUser(incoming())
+        && incoming().added_by == request.auth.uid
+        && incoming().created_at == request.time
+        && incoming().updated_at == request.time;
+      allow update: if isValidId(userKey)
+        && isAdmin()
+        && isValidAuthorizedUser(incoming())
+        && incoming().email == existing().email
+        && incoming().added_by == existing().added_by
+        && incoming().created_at == existing().created_at
+        && incoming().updated_at == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['display_name', 'role', 'active', 'visible_to', 'updated_at']);
+      allow delete: if isValidId(userKey)
+        && isAdmin()
+        && !(existing().email in ['gbeliera.fqc@gmail.com', 'cristian@300argentina.com']);
+    }
+
+    match /profiles/{uid} {
+      allow get: if isValidId(uid) && isVerifiedUser() && (uid == request.auth.uid || isCrmMember());
+      allow list: if isVerifiedUser() && (isBootstrapAdmin() || resource.data.uid == request.auth.uid || userEmail() in resource.data.member_emails);
+      allow create: if isValidId(uid)
+        && isCrmMember()
+        && uid == request.auth.uid
+        && isValidProfile(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().email == userEmail()
+        && (
+          (isBootstrapAdmin() && incoming().role == 'admin')
+          || (!isBootstrapAdmin() && incoming().role == get(authDocPath()).data.role)
+        )
+        && incoming().created_at == request.time
+        && incoming().updated_at == request.time;
+      allow update: if isValidId(uid)
+        && isCrmMember()
+        && isValidProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().created_at == existing().created_at
+        && incoming().updated_at == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['display_name', 'role', 'default_area', 'whatsapp_number', 'instagram_handle', 'member_emails', 'updated_at']))
+          || (uid == request.auth.uid && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly(['display_name', 'default_area', 'whatsapp_number', 'instagram_handle', 'member_emails', 'updated_at']))
+        );
+      allow delete: if false;
+    }
+
+    match /stages/{stageId} {
+      allow get: if isValidId(stageId) && isCrmMember();
+      allow list: if isVerifiedUser() && (isBootstrapAdmin() || userEmail() in resource.data.member_emails);
+      allow create: if isValidId(stageId)
+        && isCrmMember()
+        && isValidStage(incoming())
+        && incoming().id == stageId
+        && hasValidCreateTimestamps();
+      allow update: if isValidId(stageId)
+        && isCrmMember()
+        && isValidStage(incoming())
+        && hasValidUpdateTimestamps()
+        && incoming().kind == existing().kind
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'position', 'member_emails', 'updated_at']);
+      allow delete: if isValidId(stageId) && isCrmMember();
+    }
+
+    match /brands/{brandId} {
+      allow get: if isValidId(brandId) && isCrmMember();
+      allow list: if isVerifiedUser() && (isBootstrapAdmin() || userEmail() in resource.data.member_emails);
+      allow create: if isValidId(brandId)
+        && isCrmMember()
+        && isValidBrand(incoming())
+        && incoming().id == brandId
+        && incoming().updated_by == request.auth.uid
+        && hasValidCreateTimestamps();
+      allow update: if isValidId(brandId)
+        && isCrmMember()
+        && isValidBrand(incoming())
+        && hasValidUpdateTimestamps()
+        && incoming().updated_by == request.auth.uid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'sector', 'province', 'status', 'own_branches', 'franchises', 'first_contact', 'in_sales', 'details', 'member_emails', 'updated_by', 'updated_at']);
+      allow delete: if isValidId(brandId) && isCrmMember();
+    }
+
+    match /investors/{investorId} {
+      allow get: if isValidId(investorId) && isCrmMember();
+      allow list: if isVerifiedUser() && (isBootstrapAdmin() || userEmail() in resource.data.member_emails);
+      allow create: if isValidId(investorId)
+        && isCrmMember()
+        && isValidInvestor(incoming())
+        && incoming().id == investorId
+        && incoming().updated_by == request.auth.uid
+        && hasValidCreateTimestamps();
+      allow update: if isValidId(investorId)
+        && isCrmMember()
+        && isValidInvestor(incoming())
+        && hasValidUpdateTimestamps()
+        && incoming().updated_by == request.auth.uid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'city', 'province', 'status', 'capital', 'advisor_id', 'details', 'member_emails', 'updated_by', 'updated_at']);
+      allow delete: if isValidId(investorId) && isCrmMember();
+    }
+
+    match /brand_investors/{linkId} {
+      allow get: if isValidId(linkId) && isCrmMember();
+      allow list: if isVerifiedUser() && (isBootstrapAdmin() || userEmail() in resource.data.member_emails);
+      allow create: if isValidId(linkId)
+        && isCrmMember()
+        && isValidBrandInvestor(incoming())
+        && incoming().id == linkId
+        && exists(/databases/$(database)/documents/brands/$(incoming().brand_id))
+        && exists(/databases/$(database)/documents/investors/$(incoming().investor_id))
+        && hasValidCreateTimestamps();
+      allow update: if isValidId(linkId)
+        && isCrmMember()
+        && isValidBrandInvestor(incoming())
+        && hasValidUpdateTimestamps()
+        && incoming().brand_id == existing().brand_id
+        && incoming().investor_id == existing().investor_id
+        && incoming().diff(existing()).affectedKeys().hasOnly(['member_emails', 'updated_at']);
+      allow delete: if isValidId(linkId) && isCrmMember();
+    }
+
+    match /contacts/{contactId} {
+      allow get: if isValidId(contactId) && isCrmMember();
+      allow list: if isVerifiedUser() && (isBootstrapAdmin() || userEmail() in resource.data.member_emails);
+      allow create: if isValidId(contactId)
+        && isCrmMember()
+        && isValidContact(incoming())
+        && incoming().id == contactId
+        && incoming().updated_by == request.auth.uid
+        && (
+          (incoming().brand_id != null && exists(/databases/$(database)/documents/brands/$(incoming().brand_id)))
+          || (incoming().investor_id != null && exists(/databases/$(database)/documents/investors/$(incoming().investor_id)))
+        )
+        && hasValidCreateTimestamps();
+      allow update: if isValidId(contactId)
+        && isCrmMember()
+        && isValidContact(incoming())
+        && hasValidUpdateTimestamps()
+        && incoming().updated_by == request.auth.uid
+        && incoming().brand_id == existing().brand_id
+        && incoming().investor_id == existing().investor_id
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'position', 'email', 'phone', 'member_emails', 'updated_by', 'updated_at']);
+      allow delete: if isValidId(contactId) && isCrmMember();
+    }
+
+    match /conversations/{convId} {
+      allow get: if isValidId(convId) && isCrmMember();
+      allow list: if isVerifiedUser() && (isBootstrapAdmin() || userEmail() in resource.data.member_emails);
+      allow create: if isValidId(convId)
+        && isCrmMember()
+        && isValidConversation(incoming())
+        && incoming().id == convId
+        && (
+          (incoming().brand_id != null && exists(/databases/$(database)/documents/brands/$(incoming().brand_id)))
+          || (incoming().investor_id != null && exists(/databases/$(database)/documents/investors/$(incoming().investor_id)))
+        )
+        && hasValidCreateTimestamps();
+      allow update: if isValidId(convId)
+        && isCrmMember()
+        && isValidConversation(incoming())
+        && hasValidUpdateTimestamps()
+        && incoming().brand_id == existing().brand_id
+        && incoming().investor_id == existing().investor_id
+        && incoming().channel == existing().channel
+        && incoming().diff(existing()).affectedKeys().hasOnly(['member_emails', 'updated_at']);
+      allow delete: if isValidId(convId) && isCrmMember();
+    }
+
+    match /messages/{msgId} {
+      allow get: if isValidId(msgId) && isCrmMember();
+      allow list: if isVerifiedUser() && (isBootstrapAdmin() || userEmail() in resource.data.member_emails);
+      allow create: if isValidId(msgId)
+        && isCrmMember()
+        && isValidMessage(incoming())
+        && incoming().id == msgId
+        && incoming().updated_by == request.auth.uid
+        && exists(/databases/$(database)/documents/conversations/$(incoming().conversation_id))
+        && (incoming().brand_id == null || exists(/databases/$(database)/documents/brands/$(incoming().brand_id)))
+        && (incoming().investor_id == null || exists(/databases/$(database)/documents/investors/$(incoming().investor_id)))
+        && hasValidCreateTimestamps();
+      allow update: if isValidId(msgId)
+        && isCrmMember()
+        && isValidMessage(incoming())
+        && hasValidUpdateTimestamps()
+        && incoming().updated_by == request.auth.uid
+        && incoming().conversation_id == existing().conversation_id
+        && incoming().channel == existing().channel
+        && (incoming().brand_id == null || exists(/databases/$(database)/documents/brands/$(incoming().brand_id)))
+        && (incoming().investor_id == null || exists(/databases/$(database)/documents/investors/$(incoming().investor_id)))
+        && incoming().diff(existing()).affectedKeys().hasOnly(['brand_id', 'investor_id', 'contact_id', 'direction', 'subject', 'content', 'occurred_at', 'attachment_name', 'message_type', 'attachment_count', 'area', 'sender_account', 'member_emails', 'updated_by', 'updated_at']);
+      allow delete: if isValidId(msgId) && isCrmMember();
+    }
+
+    match /message_attachments/{attachmentId} {
+      allow get: if isValidId(attachmentId) && isCrmMember();
+      allow list: if isVerifiedUser() && (isBootstrapAdmin() || userEmail() in resource.data.member_emails);
+      allow create: if isValidId(attachmentId)
+        && isCrmMember()
+        && isValidMessageAttachment(incoming())
+        && incoming().id == attachmentId
+        && exists(/databases/$(database)/documents/messages/$(incoming().message_id))
+        && hasValidCreateTimestamps();
+      allow update: if isValidId(attachmentId)
+        && isCrmMember()
+        && isValidMessageAttachment(incoming())
+        && hasValidUpdateTimestamps()
+        && incoming().message_id == existing().message_id
+        && incoming().channel == existing().channel
+        && incoming().diff(existing()).affectedKeys().hasOnly(['brand_id', 'investor_id', 'member_emails', 'updated_at']);
+      allow delete: if isValidId(attachmentId) && isCrmMember();
+    }
+
+    match /notes/{noteId} {
+      allow get: if isValidId(noteId) && isCrmMember();
+      allow list: if isVerifiedUser() && (isBootstrapAdmin() || userEmail() in resource.data.member_emails);
+      allow create: if isValidId(noteId)
+        && isCrmMember()
+        && isValidNote(incoming())
+        && incoming().id == noteId
+        && incoming().updated_by == request.auth.uid
+        && (
+          (incoming().brand_id != null && exists(/databases/$(database)/documents/brands/$(incoming().brand_id)))
+          || (incoming().investor_id != null && exists(/databases/$(database)/documents/investors/$(incoming().investor_id)))
+        )
+        && (incoming().parent_id == null || exists(/databases/$(database)/documents/notes/$(incoming().parent_id)))
+        && hasValidCreateTimestamps();
+      allow update: if isValidId(noteId)
+        && isCrmMember()
+        && isValidNote(incoming())
+        && hasValidUpdateTimestamps()
+        && incoming().updated_by == request.auth.uid
+        && incoming().brand_id == existing().brand_id
+        && incoming().investor_id == existing().investor_id
+        && incoming().parent_id == existing().parent_id
+        && incoming().diff(existing()).affectedKeys().hasOnly(['content', 'member_emails', 'updated_by', 'updated_at']);
+      allow delete: if isValidId(noteId) && isCrmMember();
+    }
+
+    match /tasks/{taskId} {
+      allow get: if isValidId(taskId) && isCrmMember();
+      allow list: if isVerifiedUser() && (isBootstrapAdmin() || userEmail() in resource.data.member_emails);
+      allow create: if isValidId(taskId)
+        && isCrmMember()
+        && isValidTask(incoming())
+        && incoming().id == taskId
+        && incoming().updated_by == request.auth.uid
+        && (incoming().brand_id == null || exists(/databases/$(database)/documents/brands/$(incoming().brand_id)))
+        && (incoming().investor_id == null || exists(/databases/$(database)/documents/investors/$(incoming().investor_id)))
+        && hasValidCreateTimestamps();
+      allow update: if isValidId(taskId)
+        && isCrmMember()
+        && isValidTask(incoming())
+        && hasValidUpdateTimestamps()
+        && incoming().updated_by == request.auth.uid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['brand_id', 'investor_id', 'title', 'description', 'due_at', 'remind_at', 'priority', 'status', 'assignee_id', 'member_emails', 'updated_by', 'updated_at']);
+      allow delete: if isValidId(taskId) && isCrmMember();
+    }
+
+    match /meetings/{meetingId} {
+      allow get: if isValidId(meetingId) && isCrmMember();
+      allow list: if isVerifiedUser() && (isBootstrapAdmin() || userEmail() in resource.data.member_emails);
+      allow create: if isValidId(meetingId)
+        && isCrmMember()
+        && isValidMeeting(incoming())
+        && incoming().id == meetingId
+        && incoming().updated_by == request.auth.uid
+        && (incoming().brand_id == null || exists(/databases/$(database)/documents/brands/$(incoming().brand_id)))
+        && (incoming().investor_id == null || exists(/databases/$(database)/documents/investors/$(incoming().investor_id)))
+        && hasValidCreateTimestamps();
+      allow update: if isValidId(meetingId)
+        && isCrmMember()
+        && isValidMeeting(incoming())
+        && hasValidUpdateTimestamps()
+        && incoming().updated_by == request.auth.uid
+        && (incoming().brand_id == null || exists(/databases/$(database)/documents/brands/$(incoming().brand_id)))
+        && (incoming().investor_id == null || exists(/databases/$(database)/documents/investors/$(incoming().investor_id)))
+        && incoming().diff(existing()).affectedKeys().hasOnly(['brand_id', 'investor_id', 'title', 'description', 'starts_at', 'ends_at', 'location', 'status', 'area', 'assignee_id', 'google_event_id', 'google_calendar_email', 'member_emails', 'updated_by', 'updated_at']);
+      allow delete: if isValidId(meetingId) && isCrmMember();
+    }
+
+    match /team_calendars/{uid} {
+      allow get: if isValidId(uid) && isCrmMember();
+      allow list: if isVerifiedUser() && (isBootstrapAdmin() || userEmail() in resource.data.member_emails);
+      allow create: if isValidId(uid)
+        && isCrmMember()
+        && uid == request.auth.uid
+        && isValidTeamCalendar(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().email == userEmail()
+        && incoming().created_at == request.time
+        && incoming().updated_at == request.time;
+      allow update: if isValidId(uid)
+        && isCrmMember()
+        && isValidTeamCalendar(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().created_at == existing().created_at
+        && incoming().updated_at == request.time
+        && (
+          (uid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['display_name', 'busy_slots', 'window_start', 'window_end', 'synced_at', 'member_emails', 'updated_at']))
+          || (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['member_emails', 'updated_at']))
+        );
+      allow delete: if false;
+    }
+
+    match /audit_logs/{logId} {
+      allow get: if isValidId(logId) && isCrmMember();
+      allow list: if isVerifiedUser() && (isBootstrapAdmin() || userEmail() in resource.data.member_emails);
+      allow create: if isValidId(logId)
+        && isCrmMember()
+        && isValidAuditLog(incoming())
+        && incoming().id == logId
+        && incoming().actor_id == request.auth.uid
+        && incoming().occurred_at == request.time
+        && incoming().created_at == request.time
+        && incoming().updated_at == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+  }
+}

@@ -1,0 +1,371 @@
+{
+  "entities": {
+    "AuthorizedUser": {
+      "title": "AuthorizedUser",
+      "description": "Authorized CRM user identity allowlist with role and active flag.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "display_name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin", "invitado"] },
+        "active": { "type": "boolean" },
+        "added_by": { "type": "string", "maxLength": 128 },
+        "visible_to": { "type": "array" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "display_name", "role", "active", "added_by", "visible_to", "created_at", "updated_at"]
+    },
+    "Profile": {
+      "title": "Profile",
+      "description": "CRM team member profile mapped to Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "display_name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin", "invitado"] },
+        "default_area": { "type": "string", "enum": ["formato", "ventas"] },
+        "whatsapp_number": { "type": "string", "maxLength": 40 },
+        "instagram_handle": { "type": "string", "maxLength": 100 },
+        "member_emails": { "type": "array" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "display_name", "role", "member_emails", "created_at", "updated_at"]
+    },
+    "Stage": {
+      "title": "Stage",
+      "description": "Configurable pipeline stage for brands or investors.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "kind": { "type": "string", "enum": ["brand", "investor"] },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "position": { "type": "number" },
+        "member_emails": { "type": "array" },
+        "created_by": { "type": "string", "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "kind", "name", "position", "member_emails", "created_by", "created_at", "updated_at"]
+    },
+    "Brand": {
+      "title": "Brand",
+      "description": "Franchise candidate or brand record in Formato and optionally Ventas.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "sector": { "type": "string", "maxLength": 120 },
+        "province": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "own_branches": { "type": "number" },
+        "franchises": { "type": "number" },
+        "first_contact": { "type": "string", "maxLength": 32 },
+        "in_sales": { "type": "boolean" },
+        "details": { "type": "object" },
+        "member_emails": { "type": "array" },
+        "created_by": { "type": "string", "maxLength": 128 },
+        "updated_by": { "type": "string", "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "sector", "province", "status", "own_branches", "franchises", "in_sales", "details", "member_emails", "created_by", "updated_by", "created_at", "updated_at"]
+    },
+    "Investor": {
+      "title": "Investor",
+      "description": "Prospective franchise investor record in Ventas.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "city": { "type": "string", "maxLength": 120 },
+        "province": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "capital": { "type": "number" },
+        "advisor_id": { "type": "string", "maxLength": 128 },
+        "details": { "type": "object" },
+        "member_emails": { "type": "array" },
+        "created_by": { "type": "string", "maxLength": 128 },
+        "updated_by": { "type": "string", "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "city", "province", "status", "capital", "details", "member_emails", "created_by", "updated_by", "created_at", "updated_at"]
+    },
+    "BrandInvestor": {
+      "title": "BrandInvestor",
+      "description": "Many-to-many link between a brand and an investor.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "brand_id": { "type": "string", "maxLength": 128 },
+        "investor_id": { "type": "string", "maxLength": 128 },
+        "member_emails": { "type": "array" },
+        "created_by": { "type": "string", "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "brand_id", "investor_id", "member_emails", "created_by", "created_at", "updated_at"]
+    },
+    "Contact": {
+      "title": "Contact",
+      "description": "Contact person associated with a brand or investor.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "brand_id": { "type": "string", "maxLength": 128 },
+        "investor_id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "position": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 80 },
+        "member_emails": { "type": "array" },
+        "created_by": { "type": "string", "maxLength": 128 },
+        "updated_by": { "type": "string", "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "position", "email", "phone", "member_emails", "created_by", "updated_by", "created_at", "updated_at"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Channel-isolated conversation container for a brand or investor.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "brand_id": { "type": "string", "maxLength": 128 },
+        "investor_id": { "type": "string", "maxLength": 128 },
+        "channel": { "type": "string", "enum": ["email", "instagram", "whatsapp"] },
+        "member_emails": { "type": "array" },
+        "created_by": { "type": "string", "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "channel", "member_emails", "created_by", "created_at", "updated_at"]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "Individual communication message (manual log or synced Gmail message).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "conversation_id": { "type": "string", "maxLength": 128 },
+        "brand_id": { "type": "string", "maxLength": 128 },
+        "investor_id": { "type": "string", "maxLength": 128 },
+        "channel": { "type": "string", "enum": ["email", "instagram", "whatsapp"] },
+        "contact_id": { "type": "string", "maxLength": 128 },
+        "direction": { "type": "string", "enum": ["sent", "received"] },
+        "subject": { "type": "string", "maxLength": 300 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 10000 },
+        "external_id": { "type": "string", "maxLength": 200 },
+        "occurred_at": { "type": "string", "maxLength": 64 },
+        "attachment_name": { "type": "string", "maxLength": 255 },
+        "message_type": { "type": "string", "enum": ["text", "image", "audio", "video", "file", "mixed"] },
+        "attachment_count": { "type": "number" },
+        "area": { "type": "string", "enum": ["formato", "ventas"] },
+        "sender_account": { "type": "string", "maxLength": 200 },
+        "member_emails": { "type": "array" },
+        "created_by": { "type": "string", "maxLength": 128 },
+        "updated_by": { "type": "string", "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "conversation_id", "channel", "direction", "content", "occurred_at", "member_emails", "created_by", "updated_by", "created_at", "updated_at"]
+    },
+    "MessageAttachment": {
+      "title": "MessageAttachment",
+      "description": "Image, audio, video, or document attachment belonging to a CRM channel message.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "message_id": { "type": "string", "maxLength": 128 },
+        "brand_id": { "type": "string", "maxLength": 128 },
+        "investor_id": { "type": "string", "maxLength": 128 },
+        "channel": { "type": "string", "enum": ["email", "instagram", "whatsapp"] },
+        "media_kind": { "type": "string", "enum": ["image", "audio", "video", "file"] },
+        "file_name": { "type": "string", "minLength": 1, "maxLength": 255 },
+        "mime_type": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "file_size": { "type": "number" },
+        "data_url": { "type": "string", "maxLength": 750000 },
+        "external_url": { "type": "string", "maxLength": 1000 },
+        "gmail_message_id": { "type": "string", "maxLength": 200 },
+        "gmail_attachment_id": { "type": "string", "maxLength": 400 },
+        "member_emails": { "type": "array" },
+        "created_by": { "type": "string", "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "message_id", "channel", "media_kind", "file_name", "mime_type", "file_size", "member_emails", "created_by", "created_at", "updated_at"]
+    },
+    "Note": {
+      "title": "Note",
+      "description": "Internal note or follow-up comment separated from external communications.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "brand_id": { "type": "string", "maxLength": 128 },
+        "investor_id": { "type": "string", "maxLength": 128 },
+        "parent_id": { "type": "string", "maxLength": 128 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 10000 },
+        "member_emails": { "type": "array" },
+        "created_by": { "type": "string", "maxLength": 128 },
+        "updated_by": { "type": "string", "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "content", "member_emails", "created_by", "updated_by", "created_at", "updated_at"]
+    },
+    "Task": {
+      "title": "Task",
+      "description": "CRM follow-up task with priority, due date, and reminder.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "brand_id": { "type": "string", "maxLength": 128 },
+        "investor_id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 4000 },
+        "due_at": { "type": "string", "maxLength": 64 },
+        "remind_at": { "type": "string", "maxLength": 64 },
+        "priority": { "type": "string", "enum": ["Alta", "Media", "Baja"] },
+        "status": { "type": "string", "enum": ["Pendiente", "En curso", "Completada"] },
+        "assignee_id": { "type": "string", "maxLength": 128 },
+        "member_emails": { "type": "array" },
+        "created_by": { "type": "string", "maxLength": 128 },
+        "updated_by": { "type": "string", "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "due_at", "priority", "status", "member_emails", "created_by", "updated_by", "created_at", "updated_at"]
+    },
+    "Meeting": {
+      "title": "Meeting",
+      "description": "Scheduled CRM meeting linked to a brand or investor, optionally synced with Google Calendar.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "brand_id": { "type": "string", "maxLength": 128 },
+        "investor_id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 4000 },
+        "starts_at": { "type": "string", "maxLength": 64 },
+        "ends_at": { "type": "string", "maxLength": 64 },
+        "location": { "type": "string", "maxLength": 240 },
+        "status": { "type": "string", "enum": ["Pendiente", "Realizada", "Cancelada"] },
+        "area": { "type": "string", "enum": ["formato", "ventas"] },
+        "assignee_id": { "type": "string", "maxLength": 128 },
+        "google_event_id": { "type": "string", "maxLength": 200 },
+        "google_calendar_email": { "type": "string", "maxLength": 200 },
+        "member_emails": { "type": "array" },
+        "created_by": { "type": "string", "maxLength": 128 },
+        "updated_by": { "type": "string", "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "starts_at", "status", "member_emails", "created_by", "updated_by", "created_at", "updated_at"]
+    },
+    "TeamCalendar": {
+      "title": "TeamCalendar",
+      "description": "Synced Google Calendar busy blocks for a CRM team member to enable real-time team availability checks.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "display_name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "busy_slots": { "type": "array" },
+        "window_start": { "type": "string", "maxLength": 64 },
+        "window_end": { "type": "string", "maxLength": 64 },
+        "synced_at": { "type": "string", "maxLength": 64 },
+        "member_emails": { "type": "array" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "display_name", "busy_slots", "window_start", "window_end", "synced_at", "member_emails", "created_at", "updated_at"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable audit trail recording who changed what and when.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "table_name": { "type": "string", "maxLength": 64 },
+        "record_id": { "type": "string", "maxLength": 128 },
+        "action": { "type": "string", "enum": ["INSERT", "UPDATE", "DELETE"] },
+        "actor_id": { "type": "string", "maxLength": 128 },
+        "actor_email": { "type": "string", "maxLength": 200 },
+        "actor_name": { "type": "string", "maxLength": 120 },
+        "before_data": { "type": "object" },
+        "after_data": { "type": "object" },
+        "member_emails": { "type": "array" },
+        "occurred_at": { "type": "string", "format": "date-time" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "table_name", "record_id", "action", "actor_id", "actor_email", "actor_name", "member_emails", "occurred_at", "created_at", "updated_at"]
+    }
+  },
+  "firestore": {
+    "/authorized_users/{userKey}": {
+      "schema": { "$ref": "#/entities/AuthorizedUser" },
+      "description": "Allowlisted CRM users who can access the workspace."
+    },
+    "/profiles/{uid}": {
+      "schema": { "$ref": "#/entities/Profile" },
+      "description": "Team member profiles keyed by Firebase Auth UID."
+    },
+    "/stages/{stageId}": {
+      "schema": { "$ref": "#/entities/Stage" },
+      "description": "Configurable pipeline stages for brands and investors."
+    },
+    "/brands/{brandId}": {
+      "schema": { "$ref": "#/entities/Brand" },
+      "description": "Brand records managed in Formato and Ventas."
+    },
+    "/investors/{investorId}": {
+      "schema": { "$ref": "#/entities/Investor" },
+      "description": "Investor records managed in Ventas."
+    },
+    "/brand_investors/{linkId}": {
+      "schema": { "$ref": "#/entities/BrandInvestor" },
+      "description": "Many-to-many brand-investor links."
+    },
+    "/contacts/{contactId}": {
+      "schema": { "$ref": "#/entities/Contact" },
+      "description": "Contacts linked to a brand or investor."
+    },
+    "/conversations/{convId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "Channel conversations linked to a brand or investor."
+    },
+    "/messages/{msgId}": {
+      "schema": { "$ref": "#/entities/Message" },
+      "description": "Messages inside channel conversations."
+    },
+    "/message_attachments/{attachmentId}": {
+      "schema": { "$ref": "#/entities/MessageAttachment" },
+      "description": "Multimedia and file attachments linked to CRM channel messages."
+    },
+    "/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/Note" },
+      "description": "Internal notes and follow-up comments."
+    },
+    "/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/Task" },
+      "description": "CRM tasks and reminders."
+    },
+    "/meetings/{meetingId}": {
+      "schema": { "$ref": "#/entities/Meeting" },
+      "description": "CRM meetings."
+    },
+    "/team_calendars/{uid}": {
+      "schema": { "$ref": "#/entities/TeamCalendar" },
+      "description": "Google Calendar busy blocks published by each CRM user for live team availability."
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable modification history."
+    }
+  }
+}
